@@ -1,0 +1,5 @@
+node_modules/
+dist-test/
+test/fixtures/*.bin
+test/fixtures/*.png
+test/fixtures/*.jpg
