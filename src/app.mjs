@@ -28,19 +28,34 @@ const ELEMENTS = [
 const GENERIC_FONTS = new Set(['system-ui', 'sans-serif', 'serif', 'monospace', 'cursive']);
 const WEIGHTS = ['400', '600', '700', '800'];
 const MAX_BLOCK_W = SCREEN - 8; // a block never gets wider than this: its font shrinks instead
-const DEFAULT_FACE_ID = 52817;   // fixed, so a rebuilt face replaces the previous one on the watch
+// Each browser picks its own random ID once and remembers it, so a rebuilt face replaces the previous
+// one on the watch, but faces made on another phone/computer don't replace yours.
+const randomFaceId = () => 1000 + Math.floor(Math.random() * (65530 - 1000 + 1));
 const MAX_FACE_ID = 65530;      // the SashaCX75 editor's range; real faces stay below 65536
 
 const defaults = () => ({
   font: 'Avenir Next', weight: '700',
-  time: { on: true, x: 70, y: 70, size: 64, color: 'white', outline: true },
-  ampm: { on: true, x: 150, y: 128, size: 28, color: 'white', outline: true, lower: false },
-  date: { on: true, x: 90, y: 280, size: 32, color: 'white', outline: true, sep: ' ' },
-  weekday: { on: true, x: 200, y: 280, size: 32, color: 'white', outline: true, style: 'Sun' },
+  time: { on: true, x: 70, y: 70, size: 64, color: '#ffffff', outline: true, outlineColor: '#000000' },
+  ampm: { on: true, x: 150, y: 128, size: 28, color: '#ffffff', outline: true, outlineColor: '#000000', lower: false },
+  date: { on: true, x: 90, y: 280, size: 32, color: '#ffffff', outline: true, outlineColor: '#000000', sep: ' ' },
+  weekday: { on: true, x: 200, y: 280, size: 32, color: '#ffffff', outline: true, outlineColor: '#000000', style: 'Sun' },
   preview12h: true,
-  faceId: DEFAULT_FACE_ID,
+  fill: 'blur',
+  fillColor: '#203040',
+  faceId: randomFaceId(),
   compress: true,
 });
+
+/** '#rrggbb' (lower case) from a hex string or the old 'white'/'black' values; null if invalid. */
+function toHex(v) {
+  if (v === 'white') return '#ffffff';
+  if (v === 'black') return '#000000';
+  return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
+}
+const isLight = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 140;
+};
 
 /** Take saved settings only where they are valid; anything odd falls back to the default. */
 function sanitize(saved) {
@@ -54,13 +69,19 @@ function sanitize(saved) {
     if (typeof src.on === 'boolean' && e.key !== 'time') dst.on = src.on;
     for (const c of ['x', 'y']) if (Number.isFinite(src[c])) dst[c] = Math.round(src[c]);
     if (Number.isFinite(src.size)) dst.size = Math.min(e.size[1], Math.max(e.size[0], Math.round(src.size)));
-    if (['white', 'black'].includes(src.color)) dst.color = src.color;
+    // older versions saved 'white' / 'black'
+    const c = toHex(src.color);
+    if (c) { dst.color = c; dst.outlineColor = isLight(c) ? '#000000' : '#ffffff'; }
+    const oc = toHex(src.outlineColor);
+    if (oc) dst.outlineColor = oc;
     if (typeof src.outline === 'boolean') dst.outline = src.outline;
   }
   if (typeof saved.ampm?.lower === 'boolean') d.ampm.lower = saved.ampm.lower;
   if ([' ', '/', '-', '.', ''].includes(saved.date?.sep)) d.date.sep = saved.date.sep;
   if (typeof saved.weekday?.style === 'string' && Object.prototype.hasOwnProperty.call(WEEKDAYS, saved.weekday.style)) d.weekday.style = saved.weekday.style;
   if (typeof saved.preview12h === 'boolean') d.preview12h = saved.preview12h;
+  if (['blur', 'black', 'color'].includes(saved.fill)) d.fill = saved.fill;
+  if (toHex(saved.fillColor)) d.fillColor = toHex(saved.fillColor);
   if (Number.isInteger(saved.faceId) && saved.faceId >= 1000 && saved.faceId <= MAX_FACE_ID) d.faceId = saved.faceId;
   if (typeof saved.compress === 'boolean') d.compress = saved.compress;
   return d;
@@ -103,7 +124,7 @@ function makeCanvas(w, h) {
  * extraStrings only widen the height (so ':' gets the digits' height).
  */
 function renderSet(strings, el, size, { extraStrings = [] } = {}) {
-  const key = JSON.stringify([strings, size, el.color, el.outline, S.font, S.weight, extraStrings]);
+  const key = JSON.stringify([strings, size, el.color, el.outline, el.outlineColor, S.font, S.weight, extraStrings]);
   if (glyphCache.has(key)) return glyphCache.get(key);
   const m = makeCanvas(4, 4).getContext('2d');
   m.font = fontSpec(size);
@@ -122,8 +143,8 @@ function renderSet(strings, el, size, { extraStrings = [] } = {}) {
     }
   }
   const W = Math.ceil(width + 2 * pad), H = Math.ceil(ascent + descent + 2 * pad);
-  const fill = el.color === 'black' ? '#000' : '#fff';
-  const stroke = el.color === 'black' ? '#fff' : '#000';
+  const fill = el.color;
+  const stroke = el.outlineColor;
   const out = strings.map(s => {
     const c = makeCanvas(W, H);
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -262,24 +283,56 @@ function photoScale() {
   return Math.max(SCREEN / photo.width, SCREEN / photo.height) * crop.zoom;
 }
 
-function clampCrop() {
-  if (!photo) return;
-  const s = photoScale();
-  const half = R / s;
-  crop.cx = Math.min(Math.max(crop.cx, half), photo.width - half);
-  crop.cy = Math.min(Math.max(crop.cy, half), photo.height - half);
+const MIN_ZOOM = 0.2, MAX_ZOOM = 6;
+
+/** Zoom (relative to "fill the screen") at which the whole photo fits inside the round screen. */
+function wholePhotoZoom() {
+  if (!photo) return 1;
+  const cover = Math.max(SCREEN / photo.width, SCREEN / photo.height);
+  return Math.max(MIN_ZOOM, (SCREEN / Math.hypot(photo.width, photo.height)) / cover);
 }
 
-function drawBackground(ctx, size) {
+/**
+ * Zoomed in, the photo must cover the screen; zoomed out (photo smaller than the screen along an
+ * axis), the photo can move anywhere as long as it stays fully on screen along that axis.
+ */
+function clampCrop() {
+  if (!photo) return;
+  const half = R / photoScale();
+  const clampAxis = (c, len) => Math.min(Math.max(c, Math.min(half, len - half)), Math.max(half, len - half));
+  crop.cx = clampAxis(crop.cx, photo.width);
+  crop.cy = clampAxis(crop.cy, photo.height);
+}
+
+// Blurred, slightly darkened copy of the photo that fills the space around a zoomed-out photo.
+let blurred = null;
+function makeBlurred() {
+  blurred = null;
+  if (!photo) return;
+  const tiny = makeCanvas(24, 24);
+  const t = tiny.getContext('2d');
+  const cover = Math.max(24 / photo.width, 24 / photo.height);
+  t.imageSmoothingEnabled = true; t.imageSmoothingQuality = 'high';
+  t.drawImage(photo, 12 - photo.width * cover / 2, 12 - photo.height * cover / 2, photo.width * cover, photo.height * cover);
+  const mid = makeCanvas(96, 96); // two-step upscale = smooth blur in every browser (no ctx.filter needed)
+  const m = mid.getContext('2d');
+  m.imageSmoothingEnabled = true; m.imageSmoothingQuality = 'high';
+  m.drawImage(tiny, 0, 0, 96, 96);
+  m.fillStyle = 'rgba(0,0,0,0.3)'; m.fillRect(0, 0, 96, 96);
+  blurred = mid;
+}
+
+function drawBackground(ctx, size, { noDim = false } = {}) {
   const k = size / SCREEN;
-  ctx.fillStyle = '#000';
+  ctx.fillStyle = S.fill === 'color' ? S.fillColor : '#000';
   ctx.fillRect(0, 0, size, size);
   if (!photo) return;
   const s = photoScale() * k;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+  if (S.fill === 'blur' && blurred && crop.zoom < 1) ctx.drawImage(blurred, 0, 0, size, size);
   ctx.drawImage(photo, size / 2 - crop.cx * s, size / 2 - crop.cy * s, photo.width * s, photo.height * s);
-  if (crop.dim > 0) {
+  if (crop.dim > 0 && !noDim) {
     ctx.fillStyle = `rgba(0,0,0,${crop.dim})`;
     ctx.fillRect(0, 0, size, size);
   }
@@ -381,6 +434,86 @@ function seg(options, value, onPick) {
   return wrap;
 }
 
+/**
+ * Colour input + white/black quick swatches + "Pick" (tap the photo to take a colour from it).
+ * get() returns the current '#rrggbb'; set(hex) applies a new one.
+ */
+function colorControl(label, get, set) {
+  const wrap = document.createElement('span');
+  wrap.className = 'row';
+  wrap.style.margin = '0';
+  const lab = document.createElement('label');
+  if (label) lab.append(document.createTextNode(label + ' '));
+  const inp = document.createElement('input');
+  inp.type = 'color'; inp.value = get();
+  inp.oninput = () => set(inp.value);
+  lab.appendChild(inp);
+  wrap.appendChild(lab);
+  const apply = (hex) => { inp.value = hex; set(hex); };
+  for (const [hex, name] of [['#ffffff', 'White'], ['#000000', 'Black']]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'swatch'; b.title = name; b.setAttribute('aria-label', name);
+    b.style.background = hex;
+    b.onclick = () => apply(hex);
+    wrap.appendChild(b);
+  }
+  const pick = document.createElement('button');
+  pick.type = 'button'; pick.textContent = 'Pick from photo';
+  pick.onclick = () => startPick(apply);
+  wrap.appendChild(pick);
+  return wrap;
+}
+
+// ---------- colour picking from the photo ----------
+let picking = null;
+function startPick(apply) {
+  if (!photo) { setStatus('Choose a photo first.', 'err'); return; }
+  picking = apply;
+  $('pickBanner').hidden = false;
+  view.style.cursor = 'crosshair';
+}
+function endPick() {
+  picking = null;
+  $('pickBanner').hidden = true;
+  view.style.cursor = 'grab';
+}
+/** Average colour of a 5x5 spot of the photo (without the Darken overlay) at screen point p. */
+function sampleColor(p) {
+  const c = makeCanvas(SCREEN, SCREEN);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  drawBackground(ctx, SCREEN, { noDim: true });
+  const x = Math.min(SCREEN - 5, Math.max(0, Math.round(p.x) - 2)), y = Math.min(SCREEN - 5, Math.max(0, Math.round(p.y) - 2));
+  const d = ctx.getImageData(x, y, 5, 5).data;
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  const n = d.length / 4;
+  return '#' + [r, g, b].map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- tabs (phones show one group of controls at a time) ----------
+const TABS = [['photo', 'Photo'], ['style', 'Style'], ['time', 'Time'], ['ampm', 'AM/PM'], ['date', 'Date'], ['weekday', 'Day'], ['save', 'Save']];
+let currentTab = 'photo';
+function buildTabs() {
+  const nav = $('tabs');
+  nav.innerHTML = '';
+  for (const [key, label] of TABS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.dataset.tab = key;
+    b.onclick = () => setTab(key);
+    nav.appendChild(b);
+  }
+}
+function setTab(key) {
+  currentTab = key;
+  document.querySelectorAll('section[data-tab]').forEach(s => s.classList.toggle('active-tab', s.dataset.tab === key));
+  document.querySelectorAll('#tabs button').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === key);
+    if (b.dataset.tab === key && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  if (ELEMENTS.some(e => e.key === key)) { selected = key; render(); }
+  const ps = $('panelScroll'); if (ps) ps.scrollTop = 0;
+}
+
 function buildSections() {
   const host = $('elementSections');
   host.innerHTML = '';
@@ -388,6 +521,7 @@ function buildSections() {
     const el = S[e.key];
     const sec = document.createElement('section');
     sec.dataset.key = e.key;
+    sec.dataset.tab = e.key;
     sec.addEventListener('pointerdown', () => { selected = e.key; render(); });
 
     const h = document.createElement('h2');
@@ -413,13 +547,20 @@ function buildSections() {
     };
     lab.appendChild(rng);
     r1.append(lab, val);
-    r1.appendChild(seg([['white', 'White'], ['black', 'Black']], el.color, v => { el.color = v; changed(); }));
+    sec.appendChild(r1);
+    const rc = document.createElement('div'); rc.className = 'row';
+    rc.append(colorControl('Colour', () => el.color, v => {
+      el.color = v;
+      changed();
+    }));
+    sec.appendChild(rc);
+    const ro = document.createElement('div'); ro.className = 'row';
     const ol = document.createElement('label');
     const olc = document.createElement('input'); olc.type = 'checkbox'; olc.checked = el.outline;
     olc.onchange = () => { el.outline = olc.checked; changed(); };
     ol.append(olc, document.createTextNode('Outline'));
-    r1.appendChild(ol);
-    sec.appendChild(r1);
+    ro.append(ol, colorControl('', () => el.outlineColor, v => { el.outlineColor = v; el.outline = olc.checked = true; changed(); }));
+    sec.appendChild(ro);
 
     const r2 = document.createElement('div'); r2.className = 'row';
     const center = document.createElement('button'); center.type = 'button'; center.textContent = 'Centre left–right';
@@ -479,30 +620,83 @@ function setRotatedPhoto() {
   g.rotate(rotation * Math.PI / 180);
   g.drawImage(photoSource, -sw / 2, -sh / 2, sw, sh);
   photo = c;
+  makeBlurred();
 }
 
 function fitPhoto() {
   if (!photo) return;
   crop.zoom = 1; crop.cx = photo.width / 2; crop.cy = photo.height / 2;
-  $('zoom').value = 1; $('zoomVal').textContent = '1.0×';
+  $('zoom').value = 1; $('zoomVal').textContent = '1.00×';
 }
 
-function loadFile(file) {
+/** Message under the preview (visible on phones too, unlike the Save tab's status line). */
+function notice(text, cls = '') { const n = $('notice'); n.textContent = text; n.className = cls; }
+
+// HEIC support: the decoder is embedded as text (id heicLib) and started on first use.
+let heicReady = null;
+function loadHeicDecoder() {
+  if (window.HeicTo) return Promise.resolve(window.HeicTo);
+  if (!heicReady) {
+    heicReady = new Promise((resolve, reject) => {
+      const src = document.getElementById('heicLib');
+      if (!src) { reject(new Error('HEIC support is not included in this page')); return; }
+      const s = document.createElement('script');
+      s.src = URL.createObjectURL(new Blob([src.textContent], { type: 'text/javascript' }));
+      s.onload = () => (window.HeicTo ? resolve(window.HeicTo) : reject(new Error('HEIC decoder did not start')));
+      s.onerror = () => reject(new Error('HEIC decoder did not load'));
+      document.head.appendChild(s);
+    });
+    heicReady.catch(() => { heicReady = null; });
+  }
+  return heicReady;
+}
+const isHeicName = (f) => /^image\/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name);
+
+/** Decode any supported image file into something drawImage can use. */
+function decodeWithBrowser(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('browser cannot decode')); };
+    img.src = url;
+  });
+}
+async function decodeHeic(file) {
+  notice('Converting HEIC photo… (first time takes a few seconds)');
+  const HeicTo = await loadHeicDecoder();
+  return HeicTo({ blob: file, type: 'bitmap' });
+}
+
+let loadSeq = 0;
+async function loadFile(file) {
   const looksLikeImage = file && (file.type.startsWith('image/') || (!file.type && /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(file.name)));
-  if (!looksLikeImage) { setStatus('That is not an image file.', 'err'); return; }
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    URL.revokeObjectURL(url); // the decoded image stays usable
-    photoSource = img; rotation = 0;
-    setRotatedPhoto(); fitPhoto();
-    const base = file.name.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 40);
-    if (base && $('fileName').value === 'our-photo-face') $('fileName').value = `${base}-face`;
-    setStatus('');
-    changed();
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); setStatus('This browser cannot open that image (HEIC? try a JPEG).', 'err'); };
-  img.src = url;
+  if (!looksLikeImage) { notice('That is not an image file.', 'err'); return; }
+  const seq = ++loadSeq; // a newer pick wins if two decodes overlap
+  let img;
+  try {
+    if (isHeicName(file)) {
+      // Safari can show HEIC itself; everyone else needs the decoder.
+      try { img = await decodeWithBrowser(file); } catch { img = await decodeHeic(file); }
+    } else {
+      try { img = await decodeWithBrowser(file); } catch (e) {
+        // Some phones hand over HEIC photos as JPEG/unknown type: try the HEIC decoder before giving up.
+        img = await decodeHeic(file);
+      }
+    }
+  } catch (err) {
+    if (seq === loadSeq) notice('Could not open that photo. Try a JPEG or PNG (or share the photo as JPEG from the gallery).', 'err');
+    console.error(err);
+    return;
+  }
+  if (seq !== loadSeq) return;
+  photoSource = img; rotation = 0;
+  setRotatedPhoto(); fitPhoto();
+  const base = file.name.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 40);
+  if (base && $('fileName').value === 'our-photo-face') $('fileName').value = `${base}-face`;
+  notice('');
+  setStatus('');
+  changed();
 }
 
 $('photoInput').onchange = (ev) => loadFile(ev.target.files[0]);
@@ -510,12 +704,25 @@ const wrap = document.querySelector('.canvas-wrap');
 wrap.addEventListener('dragover', (ev) => { ev.preventDefault(); });
 wrap.addEventListener('drop', (ev) => { ev.preventDefault(); loadFile(ev.dataTransfer.files[0]); });
 $('zoom').oninput = () => {
-  crop.zoom = +$('zoom').value; $('zoomVal').textContent = `${crop.zoom.toFixed(1)}×`;
+  crop.zoom = +$('zoom').value; $('zoomVal').textContent = `${crop.zoom.toFixed(2)}×`;
   clampCrop(); render();
 };
 $('dim').oninput = () => { crop.dim = +$('dim').value; $('dimVal').textContent = `${Math.round(crop.dim * 100)}%`; render(); };
 $('rotate').onclick = () => { if (!photoSource) return; rotation = (rotation + 90) % 360; setRotatedPhoto(); fitPhoto(); render(); };
 $('resetPhoto').onclick = () => { fitPhoto(); render(); };
+$('wholePhoto').onclick = () => {
+  if (!photo) return;
+  crop.zoom = wholePhotoZoom(); crop.cx = photo.width / 2; crop.cy = photo.height / 2;
+  $('zoom').value = crop.zoom; $('zoomVal').textContent = `${crop.zoom.toFixed(2)}×`;
+  render();
+};
+$('fill').value = S.fill;
+const fillColor = colorControl('', () => S.fillColor, v => { S.fillColor = v; S.fill = 'color'; $('fill').value = 'color'; showFillColor(); changed(); });
+$('fillColorBox').appendChild(fillColor);
+const showFillColor = () => { $('fillColorBox').style.display = S.fill === 'color' ? '' : 'none'; };
+showFillColor();
+$('fill').onchange = () => { S.fill = $('fill').value; showFillColor(); changed(); };
+$('pickCancel').onclick = endPick;
 
 // ---------- dragging ----------
 function toScreen(ev) {
@@ -533,8 +740,12 @@ function hit(p) {
 let drag = null;
 view.addEventListener('pointerdown', (ev) => {
   const p = toScreen(ev);
+  if (picking) { const apply = picking; endPick(); apply(sampleColor(p)); return; }
   const k = hit(p);
-  if (k) { selected = k; drag = { kind: 'el', k, start: p, x0: S[k].x, y0: S[k].y }; }
+  if (k) {
+    if (k !== currentTab) setTab(k);
+    selected = k; drag = { kind: 'el', k, start: p, x0: S[k].x, y0: S[k].y };
+  }
   else if (photo) drag = { kind: 'photo', start: p, cx0: crop.cx, cy0: crop.cy };
   else return;
   try { view.setPointerCapture(ev.pointerId); } catch { /* synthetic or already released pointer */ }
@@ -565,8 +776,8 @@ view.addEventListener('pointercancel', endDrag);
 view.addEventListener('wheel', (ev) => {
   if (!photo) return;
   ev.preventDefault();
-  crop.zoom = Math.min(6, Math.max(1, crop.zoom * Math.exp(-ev.deltaY * 0.0015)));
-  $('zoom').value = crop.zoom; $('zoomVal').textContent = `${crop.zoom.toFixed(1)}×`;
+  crop.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, crop.zoom * Math.exp(-ev.deltaY * 0.0015)));
+  $('zoom').value = crop.zoom; $('zoomVal').textContent = `${crop.zoom.toFixed(2)}×`;
   clampCrop(); render();
 }, { passive: false });
 document.addEventListener('keydown', (ev) => {
@@ -590,6 +801,7 @@ $('font').onchange = () => { S.font = $('font').value; changed(); };
 $('weight').value = S.weight;
 $('weight').onchange = () => { S.weight = $('weight').value; changed(); };
 $('faceId').value = S.faceId;
+$('newId').onclick = () => { S.faceId = randomFaceId(); $('faceId').value = S.faceId; save(); setStatus(`New face ID ${S.faceId}: the next download installs as an extra face.`); };
 $('faceId').onchange = () => {
   const v = Math.round(+$('faceId').value);
   if (v >= 1000 && v <= MAX_FACE_ID) S.faceId = v; else $('faceId').value = S.faceId;
@@ -674,14 +886,17 @@ $('build').onclick = async () => {
 
 $('arrange').onclick = () => { arrange(); changed(); };
 $('resetAll').onclick = () => {
-  const keep = { faceId: S.faceId, compress: S.compress, preview12h: S.preview12h };
+  const keep = { faceId: S.faceId, compress: S.compress, preview12h: S.preview12h, fill: S.fill, fillColor: S.fillColor };
   S = { ...defaults(), ...keep };
   buildSections();
   $('font').value = S.font; $('weight').value = S.weight; $('preview12h').value = S.preview12h ? '12' : '24';
+  setTab(currentTab);
   arrange(); changed();
 };
 
+buildTabs();
 buildSections();
+setTab('photo');
 if (firstRun) arrange();
 render();
 setInterval(() => { if (!drag) render(); }, 15000);

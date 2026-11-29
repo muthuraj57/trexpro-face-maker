@@ -1,11 +1,12 @@
 # T-Rex Pro Face Maker
 
-A single HTML page (`dist/trexpro-face-maker.html`, works offline from `file://`) that makes a photo watch
+A single HTML page (`docs/index.html`, works offline from `file://`; online at
+https://muthuraj57.github.io/trexpro-face-maker/) that makes a photo watch
 face for the **Amazfit T-Rex Pro**: your photo plus time `08:27`, AM/PM, date `29 11` and weekday. You drag
 each block where you want it, choose its size, white or black colour, and an outline.
 
 ## Use
-1. Open `dist/trexpro-face-maker.html` in Chrome or Safari.
+1. Open https://muthuraj57.github.io/trexpro-face-maker/ (or `docs/index.html` locally) in Chrome or Safari, on a phone or a computer.
 2. Choose a photo. Drag the photo to move it, and use the wheel or Zoom slider to zoom. Darken helps text stand out.
 3. Drag the text blocks into place. They snap to the centre line. Arrow keys nudge the selected block.
 4. Click **Download .bin**, copy the file to the phone, then AmazFaces → local file → sync.
@@ -17,7 +18,7 @@ Keep the same *Watch face ID* (under Advanced) to replace the previous version o
 ```
 npm install
 npm test          # unit tests + round-trip against real faces in test/fixtures/*.bin (not committed)
-npm run build     # -> dist/trexpro-face-maker.html
+npm run build     # -> docs/index.html (GitHub Pages serves main:/docs)
 node dist-test/check-file.mjs face.bin outdir   # decode a .bin, print layout, render it to PNG
 ```
 
@@ -41,3 +42,5 @@ belong to their authors. Without them the real-face tests are skipped.
 ## Licence
 GPL-3.0 (see `LICENSE`), because the page bundles [watchface-js](https://github.com/Nadeflore/watchface-js),
 which is GPL-3.0.
+HEIC photos (e.g. from Samsung or iPhone cameras) are decoded with [heic-to](https://github.com/hoppergee/heic-to)
+(libheif compiled to WebAssembly, LGPL-3.0), embedded in the page and started only when a HEIC photo is chosen.
