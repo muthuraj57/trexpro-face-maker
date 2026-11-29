@@ -7,7 +7,11 @@ const $ = (id) => document.getElementById(id);
 const VIEW_SCALE = 2; // view canvas is 720 px for a 360 px screen
 const R = SCREEN / 2;
 
-const FONTS = [
+// Fonts embedded by build.mjs (always available, same look on every device), then common system fonts
+// (listed only if this device has them).
+const EMBEDDED_FONTS = typeof __EMBEDDED_FONTS__ !== 'undefined' ? __EMBEDDED_FONTS__ : [];
+const EMBEDDED_FAMILIES = [...new Set(EMBEDDED_FONTS.map(f => f.family))];
+const SYSTEM_FONTS = [
   'Avenir Next', 'Helvetica Neue', 'Futura', 'Gill Sans', 'Optima', 'DIN Alternate', 'DIN Condensed',
   'Arial Rounded MT Bold', 'Georgia', 'Didot', 'Baskerville', 'Rockwell', 'American Typewriter',
   'Menlo', 'Chalkboard SE', 'Noteworthy', 'Snell Roundhand', 'system-ui', 'Roboto', 'sans-serif', 'serif',
@@ -34,7 +38,7 @@ const randomFaceId = () => 1000 + Math.floor(Math.random() * (65530 - 1000 + 1))
 const MAX_FACE_ID = 65530;      // the SashaCX75 editor's range; real faces stay below 65536
 
 const defaults = () => ({
-  font: 'Avenir Next', weight: '700',
+  font: 'Montserrat', weight: '700',
   time: { on: true, x: 70, y: 70, size: 64, color: '#ffffff', outline: true, outlineColor: '#000000' },
   ampm: { on: true, x: 150, y: 128, size: 28, color: '#ffffff', outline: true, outlineColor: '#000000', lower: false },
   date: { on: true, x: 90, y: 280, size: 32, color: '#ffffff', outline: true, outlineColor: '#000000', sep: ' ' },
@@ -107,8 +111,7 @@ const crop = { zoom: 1, cx: 0, cy: 0, dim: 0 };
 const glyphCache = new Map();
 
 function fontSpec(size) {
-  const family = GENERIC_FONTS.has(S.font) ? S.font : `"${S.font.replace(/["\\]/g, '')}", sans-serif`;
-  return `${S.weight} ${size}px ${family}`;
+  return `${S.weight} ${size}px ${fontCss(S.font)}`;
 }
 
 function makeCanvas(w, h) {
@@ -410,7 +413,15 @@ function render() {
     vctx.beginPath(); vctx.moveTo(guide * VIEW_SCALE, 0); vctx.lineTo(guide * VIEW_SCALE, size); vctx.stroke();
   }
   vctx.restore();
-  $('warnings').textContent = warn.join('\n');
+  const wEl = $('warnings');
+  wEl.textContent = warn.join('\n');
+  if (warn.some(w => w.includes('overlaps'))) {
+    const fix = document.createElement('button');
+    fix.type = 'button'; fix.textContent = 'Arrange neatly';
+    fix.style.cssText = 'margin-left:8px;padding:2px 10px;font-size:12px';
+    fix.onclick = () => { arrange(); changed(); };
+    wEl.appendChild(fix);
+  }
   $('dropHint').style.display = photo ? 'none' : 'flex';
   document.querySelectorAll('section[data-key]').forEach(sec => {
     sec.classList.toggle('selected', sec.dataset.key === selected);
@@ -491,7 +502,7 @@ function sampleColor(p) {
 }
 
 // ---------- tabs (phones show one group of controls at a time) ----------
-const TABS = [['photo', 'Photo'], ['style', 'Style'], ['time', 'Time'], ['ampm', 'AM/PM'], ['date', 'Date'], ['weekday', 'Day'], ['save', 'Save']];
+const TABS = [['photo', 'Photo'], ['style', 'Font'], ['time', 'Time'], ['ampm', 'AM/PM'], ['date', 'Date'], ['weekday', 'Day'], ['save', 'Save']];
 let currentTab = 'photo';
 function buildTabs() {
   const nav = $('tabs');
@@ -791,15 +802,73 @@ document.addEventListener('keydown', (ev) => {
   changed();
 });
 
-// ---------- style controls ----------
-for (const f of FONTS) {
-  const o = document.createElement('option'); o.value = f; o.textContent = f; o.selected = f === S.font;
-  $('font').appendChild(o);
+// ---------- fonts ----------
+/** True if the device really has this font (text measures differently from the fallback fonts). */
+function fontInstalled(name) {
+  if (GENERIC_FONTS.has(name)) return true;
+  const c = makeCanvas(4, 4).getContext('2d');
+  const sample = 'mmmmmmmmmmlli 0123456789 WMy';
+  return ['monospace', 'serif', 'sans-serif'].some(fb => {
+    c.font = `72px ${fb}`; const w0 = c.measureText(sample).width;
+    c.font = `72px "${name}", ${fb}`; return Math.abs(c.measureText(sample).width - w0) > 0.5;
+  });
 }
-if (!FONTS.includes(S.font)) S.font = FONTS[0];
-$('font').onchange = () => { S.font = $('font').value; changed(); };
+const FONTS = [...EMBEDDED_FAMILIES, ...SYSTEM_FONTS.filter(f => !EMBEDDED_FAMILIES.includes(f) && fontInstalled(f))];
+const fontCss = (name) => (GENERIC_FONTS.has(name) ? name : `"${name.replace(/["\\]/g, '')}", sans-serif`);
+
+// Register the embedded fonts; until they have loaded, text would render in a fallback font.
+const fontsReady = Promise.all(EMBEDDED_FONTS.map(f => {
+  try {
+    const face = new FontFace(f.family, `url(data:font/woff2;base64,${f.data})`, { weight: f.weight });
+    document.fonts.add(face);
+    return face.load().catch(() => null);
+  } catch { return null; }
+})).then(() => { glyphCache.clear(); render(); });
+
+const FONT_SAMPLE = '08:27 PM Sun';
+
+/** Apply a change that alters text sizes (font, weight) while keeping every block's centre in place. */
+function keepCentres(change) {
+  const g0 = glyphs();
+  const before = Object.fromEntries(activeKeys().map(k => [k, blockSize(k, g0)]));
+  change();
+  const g1 = glyphs();
+  for (const k of activeKeys()) {
+    const b0 = before[k], b1 = blockSize(k, g1);
+    if (!b0) continue;
+    S[k].x = Math.round(S[k].x + (b0.w - b1.w) / 2);
+    S[k].y = Math.round(S[k].y + (b0.h - b1.h) / 2);
+  }
+}
+function buildFontPicker() {
+  const host = $('fontPicker');
+  host.innerHTML = '';
+  for (const name of FONTS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'font-row'; b.dataset.font = name;
+    b.classList.toggle('on', name === S.font);
+    const sample = document.createElement('span');
+    sample.className = 'font-sample'; sample.textContent = FONT_SAMPLE;
+    sample.style.fontFamily = fontCss(name); sample.style.fontWeight = S.weight;
+    const label = document.createElement('span');
+    label.className = 'font-name'; label.textContent = name;
+    b.append(sample, label);
+    b.onclick = () => { keepCentres(() => { S.font = name; }); updateFontPicker(); changed(); };
+    host.appendChild(b);
+  }
+}
+function updateFontPicker() {
+  document.querySelectorAll('#fontPicker .font-row').forEach(b => {
+    b.classList.toggle('on', b.dataset.font === S.font);
+    b.querySelector('.font-sample').style.fontWeight = S.weight;
+  });
+}
+
+// ---------- style controls ----------
+if (!FONTS.includes(S.font)) S.font = FONTS[0]; // e.g. a Mac font saved, page opened on a phone
+buildFontPicker();
 $('weight').value = S.weight;
-$('weight').onchange = () => { S.weight = $('weight').value; changed(); };
+$('weight').onchange = () => { keepCentres(() => { S.weight = $('weight').value; }); updateFontPicker(); changed(); };
 $('faceId').value = S.faceId;
 $('newId').onclick = () => { S.faceId = randomFaceId(); $('faceId').value = S.faceId; save(); setStatus(`New face ID ${S.faceId}: the next download installs as an extra face.`); };
 $('faceId').onchange = () => {
@@ -827,6 +896,7 @@ $('build').onclick = async () => {
   try {
     setStatus('Making the face…');
     await new Promise(r => setTimeout(r, 20));
+    await fontsReady; // never build with a fallback font
     const g = glyphs();
     clampBlocks(g);
     const bg = makeCanvas(SCREEN, SCREEN);
@@ -889,7 +959,7 @@ $('resetAll').onclick = () => {
   const keep = { faceId: S.faceId, compress: S.compress, preview12h: S.preview12h, fill: S.fill, fillColor: S.fillColor };
   S = { ...defaults(), ...keep };
   buildSections();
-  $('font').value = S.font; $('weight').value = S.weight; $('preview12h').value = S.preview12h ? '12' : '24';
+  updateFontPicker(); $('weight').value = S.weight; $('preview12h').value = S.preview12h ? '12' : '24';
   setTab(currentTab);
   arrange(); changed();
 };

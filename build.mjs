@@ -14,11 +14,31 @@ await esbuild.build({
   external: ['pngjs'],
 });
 
+// Fonts embedded in the page (fonts/, SIL OFL 1.1, see fonts/NOTICE.txt). weight = range the file covers.
+const FONT_FILES = [
+  ['Montserrat', 'Montserrat.woff2', '100 900'],
+  ['Poppins', 'Poppins-Regular.woff2', '400'],
+  ['Poppins', 'Poppins-Bold.woff2', '700'],
+  ['Oswald', 'Oswald.woff2', '200 700'],
+  ['Bebas Neue', 'BebasNeue-Regular.woff2', '400'],
+  ['Orbitron', 'Orbitron.woff2', '400 900'],
+  ['Comfortaa', 'Comfortaa.woff2', '300 700'],
+  ['Playfair Display', 'PlayfairDisplay.woff2', '400 900'],
+  ['Space Mono', 'SpaceMono-Bold.woff2', '700'],
+  ['Pacifico', 'Pacifico-Regular.woff2', '400'],
+  ['Lobster', 'Lobster-Regular.woff2', '400'],
+  ['Dancing Script', 'DancingScript.woff2', '400 700'],
+];
+
 if (!testOnly) {
+  const embeddedFonts = FONT_FILES.map(([family, file, weight]) => ({
+    family, weight, data: fs.readFileSync(path.join(here, 'fonts', file)).toString('base64'),
+  }));
   const res = await esbuild.build({
     entryPoints: [path.join(here, 'src/app.mjs')], bundle: true, platform: 'browser', format: 'iife',
     target: ['safari15', 'chrome100', 'firefox100'], minify: true, write: false, alias, logLevel: 'warning',
     legalComments: 'none',
+    define: { __EMBEDDED_FONTS__: JSON.stringify(embeddedFonts) },
   });
   const js = res.outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1');
   const html = fs.readFileSync(path.join(here, 'src/index.html'), 'utf8');

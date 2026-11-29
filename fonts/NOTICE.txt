@@ -1,0 +1,16 @@
+Fonts embedded in the page, all under the SIL Open Font License 1.1 (OFL.txt).
+Fonts with a Reserved Font Name (Playfair Display, Comfortaa, Orbitron, Lobster, Dancing Script) are included
+unmodified (only converted to WOFF2). The others are subset to Basic Latin (U+0020-007E) and converted to WOFF2.
+Source: https://github.com/google/fonts (ofl/).
+
+montserrat: Copyright 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git)
+oswald: Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+playfairdisplay: Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display"
+comfortaa: Copyright 2011 The Comfortaa Project Authors (https://github.com/alexeiva/comfortaa), with Reserved Font Name "Comfortaa".
+orbitron: Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name: "Orbitron"
+bebasneue: Copyright © 2010 by Dharma Type.
+pacifico: Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+lobster: Copyright 2010 The Lobster Project Authors (https://github.com/impallari/The-Lobster-Font), with Reserved Font Name "Lobster".
+spacemono: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+poppins: Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+dancingscript: Copyright 2016 The Dancing Script Project Authors (https://github.com/googlefonts/DancingScript), with Reserved Font Name 'Dancing Script'.

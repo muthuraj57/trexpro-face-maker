@@ -44,3 +44,6 @@ GPL-3.0 (see `LICENSE`), because the page bundles [watchface-js](https://github.
 which is GPL-3.0.
 HEIC photos (e.g. from Samsung or iPhone cameras) are decoded with [heic-to](https://github.com/hoppergee/heic-to)
 (libheif compiled to WebAssembly, LGPL-3.0), embedded in the page and started only when a HEIC photo is chosen.
+Fonts in `fonts/` are from [Google Fonts](https://github.com/google/fonts), SIL Open Font License 1.1 (see
+`fonts/NOTICE.txt` and `fonts/OFL.txt`). They are embedded so every phone gets the same choices; fonts with a
+Reserved Font Name are included unmodified, the rest are subset to Basic Latin.

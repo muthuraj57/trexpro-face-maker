@@ -49,6 +49,11 @@ button:disabled { opacity: .5; cursor: default; }
 #status.err { color: var(--warn); }
 #warnings { color: var(--warn); font-size: 13px; white-space: pre-line; }
 #notice { font-size: 13px; text-align: center; color: var(--muted); }
+.font-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; max-height: 340px; overflow-y: auto; padding: 2px; }
+.font-row { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 10px; gap: 0; min-width: 0; }
+.font-row.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.font-sample { font-size: 22px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.font-name { font-size: 11px; color: var(--muted); }
 #notice.err { color: var(--warn); }
 .small { font-size: 12px; color: var(--muted); }
 details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
@@ -78,6 +83,8 @@ input[type=color] { width: 40px; height: 30px; padding: 0 2px; border: 1px solid
   .panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 24px; -webkit-overflow-scrolling: touch; }
   section[data-tab]:not(.active-tab) { display: none; }
   section.selected { border-color: var(--line); box-shadow: none; }
+  .font-picker { max-height: none; grid-template-columns: 1fr 1fr; }
+  .font-sample { font-size: 19px; }
 }
 </style>
 </head>
@@ -113,15 +120,15 @@ input[type=color] { width: 40px; height: 30px; padding: 0 2px; border: 1px solid
     </section>
 
     <section data-tab="style">
-      <h2>Text style</h2>
+      <h2>Font &amp; style</h2>
       <div class="row">
-        <label>Font <select id="font"></select></label>
         <label>Weight <select id="weight"><option value="400">Regular</option><option value="600">Semibold</option><option value="700" selected>Bold</option><option value="800">Heavy</option></select></label>
       </div>
+      <div class="font-picker" id="fontPicker" aria-label="Font"></div>
+      <div class="small">Only fonts this device has are listed. The text is turned into pictures when the face is made, so the watch shows exactly what you see here.</div>
       <div class="row"><label>Preview as <select id="preview12h"><option value="12">12-hour (shows AM/PM)</option><option value="24">24-hour</option></select></label></div>
       <div class="small">Pick what your watch is set to: the watch's own setting decides 12/24-hour, and it hides AM/PM in 24-hour mode.</div>
       <div class="row"><button id="arrange">Arrange neatly</button><button id="resetAll">Reset all text settings</button></div>
-      <div class="small">The text is turned into pictures when the face is made, so any font installed on this computer works.</div>
     </section>
 
     <div id="elementSections"></div>
@@ -142,7 +149,7 @@ input[type=color] { width: 40px; height: 30px; padding: 0 2px; border: 1px solid
     </div>
   </div>
 </main>
-<footer class="small" style="padding:0 16px 24px">GPL-3.0 · includes <a href="https://github.com/Nadeflore/watchface-js">watchface-js</a> and <a href="https://github.com/hoppergee/heic-to">heic-to</a> (libheif, LGPL-3.0) · source: <a href="https://github.com/muthuraj57/trexpro-face-maker">github.com/muthuraj57/trexpro-face-maker</a></footer>
+<footer class="small" style="padding:0 16px 24px">GPL-3.0 · includes <a href="https://github.com/Nadeflore/watchface-js">watchface-js</a>, <a href="https://github.com/hoppergee/heic-to">heic-to</a> (libheif, LGPL-3.0) and fonts from <a href="https://github.com/google/fonts">Google Fonts</a> (SIL OFL 1.1) · source: <a href="https://github.com/muthuraj57/trexpro-face-maker">github.com/muthuraj57/trexpro-face-maker</a></footer>
 <script>/*APP*/</script>
 </body>
 </html>
